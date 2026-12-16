@@ -14,6 +14,19 @@ function readIntInRange(
 }
 
 export const config = {
+  /**
+   * Modelos da extração. Ficam no .env para que a troca, quando a OpenAI
+   * desligar um snapshot, não exija deploy (o gpt-5-mini-2025-08-07 foi
+   * desligado em 2026-12-11 e derrubou a extração).
+   */
+  openai: {
+    model: process.env.OPENAI_MODEL || "gpt-5.4-mini",
+    fallbackModel: process.env.OPENAI_FALLBACK_MODEL || "gpt-5.4",
+    reasoningEffort: (process.env.OPENAI_REASONING_EFFORT || "low") as
+      | "low"
+      | "medium"
+      | "high",
+  },
   /** Webhook Discord; se vazio, notificações Discord são ignoradas. */
   discordWebhookUrl: process.env.DISCORD_WEBHOOK_URL ?? "",
   receiveLeadUrl:

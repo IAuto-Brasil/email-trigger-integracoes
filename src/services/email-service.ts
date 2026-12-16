@@ -122,11 +122,24 @@ class EmailService {
         result = cached.payload;
       }
 
-      // 2) Se não tem cache válido, processa com GPT e salva
+      // 2) Se não tem cache válido, processa com GPT e salva.
+      //    Erro na extração propaga (cooldown + retry + Discord); null = não é lead.
       if (!result) {
-        const processed = await processEmail(parsedEmail);
-        if (!processed || !isLeadPayload(processed)) {
+        const processed = await processEmail({
+          accountEmail,
+          subject: parsedEmail.subject,
+          from: parsedEmail.from,
+          text: parsedEmail.text,
+          html: parsedEmail.html,
+        });
+        if (!processed) {
+          console.log(
+            `↪️ ${accountEmail}: "${parsedEmail.subject ?? ""}" não é lead; marcado como processado`
+          );
           return;
+        }
+        if (!isLeadPayload(processed)) {
+          throw new Error("Extração devolveu payload fora do contrato");
         }
 
         result = processed;
@@ -177,6 +190,28 @@ class EmailService {
             const httpErr: any = new Error(`HTTP ${leadResponse.status}`);
             httpErr.response = leadResponse;
             throw httpErr;
+          }
+
+          // receive-email-lead responde 200 mesmo quando recusa o lead
+          // ("Invalid to", "No active integration", sem telefone...). Antes isso
+          // passava como sucesso, sem alerta.
+          const body = leadResponse.data as
+            | { success?: boolean; results?: { success?: boolean; error?: string }[] }
+            | undefined;
+          if (body?.success === false) {
+            const reason =
+              body.results?.find((r) => r && r.success === false)?.error ||
+              "lead recusado pelo CRM";
+            console.warn(`⚠️ CRM recusou o lead (${accountEmail}): ${reason}`);
+            await discordNotification.notifyServerCommunicationError(
+              result,
+              Object.assign(new Error(`CRM recusou o lead: ${reason}`), {
+                response: leadResponse,
+              }),
+              accountEmail.split("@")[0]
+            );
+            // Não relança: recusa é de negócio, reprocessar daria o mesmo resultado.
+            return;
           }
 
           console.log("Lead enviado para IAuto Brasil", normalizedPhone);
